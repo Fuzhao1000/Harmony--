@@ -12,7 +12,7 @@ import http from '@ohos.net.http';
 import util from '@ohos.util';
 import preferences from '@ohos.data.preferences'
 import promptAction from '@ohos.promptAction';
-import fs from '@ohos.file.fs';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { prompt, Prompt } from '@kit.ArkUI';
 import { data } from '@kit.TelephonyKit';
 
@@ -400,10 +400,10 @@ struct HomePage {
       tempFilePath = `${cacheDir}/temp_upload_${Date.now()}.jpg`;
 
       // 2. 直接打开相册返回的 URI（系统已授权临时读权限！）
-      srcFile = fs.openSync(photoUri, fs.OpenMode.READ_ONLY);
+      srcFile = await fs.open(photoUri, fs.OpenMode.READ_ONLY);
 
       // 3. 创建目标文件（用 TRUNCATE 清空覆盖）
-      const destFile = fs.openSync(tempFilePath,
+      const destFile: fs.File = await fs.open(tempFilePath,
         fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY
       );
 
@@ -418,15 +418,18 @@ struct HomePage {
           await fs.write(destFile.fd, data.buffer);
         }
       } finally {
-        fs.closeSync(destFile);
+        await fs.close(destFile);
       }
 
       // 5. 读取临时文件用于上传
-      const uploadFile = await fs.open(tempFilePath, fs.OpenMode.READ_ONLY);
-      const stat = await fs.stat(tempFilePath);
-      const fileBuffer = new ArrayBuffer(stat.size);
-      await fs.read(uploadFile.fd, fileBuffer);
-      await fs.close(uploadFile);
+      const stat: fs.Stat = await fs.stat(tempFilePath);
+      const fileBuffer: ArrayBuffer = new ArrayBuffer(stat.size);
+      const uploadFile: fs.File = await fs.open(tempFilePath, fs.OpenMode.READ_ONLY);
+      try {
+        await fs.read(uploadFile.fd, fileBuffer);
+      } finally {
+        await fs.close(uploadFile);
+      }
 
       // 6. 构造 multipart body（保持你的逻辑）
       const boundary = '----WebKitFormBoundary' + Date.now();
@@ -468,8 +471,11 @@ struct HomePage {
       throw new Error('上传失败');
 
     } finally {
-      if (srcFile) fs.closeSync(srcFile);
-      if (tempFilePath) await fs.unlink(tempFilePath).catch(() => {});
+      try {
+        if (srcFile) await fs.close(srcFile);
+      } finally {
+        if (tempFilePath) await fs.unlink(tempFilePath).catch(() => {});
+      }
     }
 }
   async pickImageFromGallery() {
